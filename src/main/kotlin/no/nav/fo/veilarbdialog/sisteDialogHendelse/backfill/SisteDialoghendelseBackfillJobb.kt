@@ -1,5 +1,7 @@
 package no.nav.fo.veilarbdialog.sisteDialogHendelse.backfill
 
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import no.nav.common.json.JsonUtils
@@ -28,20 +30,20 @@ class SisteDialoghendelseBackfillJobb(
     @SchedulerLock(name = "backfill_siste_dialoghendelse_scheduledTask", lockAtMostFor = "PT10M")
     fun backfillSisteDialoghendelse() {
         log.info("Starter backfill av siste dialoghendelse")
-        var currentOffset = 0
-        while (true) {
+        val stoppTidspunkt = Instant.now().plus(Duration.ofMinutes(9))
+        var antallFeilet = 0
+        while (Instant.now().isBefore(stoppTidspunkt)) {
             val sisteDialoghendelseIkkeSendt = sisteDialoghendelseBackfillRepository.hentAktoriderDerSisteDialoghendelseIkkeHarBlittSendt(
-                offset = currentOffset,
+                offset = antallFeilet,
                 batchSize = BATCH_SIZE,
             )
             if (sisteDialoghendelseIkkeSendt.isEmpty()) {
                 break
             }
-            currentOffset += sisteDialoghendelseIkkeSendt.size
 
             log.info(
-                "Backfill av siste dialoghendelse: CurrentOffset={} BatchSize={}",
-                currentOffset,
+                "Backfill av siste dialoghendelse: Antall feilet={} BatchSize={}",
+                antallFeilet,
                 sisteDialoghendelseIkkeSendt.size
             )
 
@@ -51,11 +53,12 @@ class SisteDialoghendelseBackfillJobb(
                         sendSisteDialoghendelse(aktorIdOgOppfolgingsperiode)
                     }
                 } catch (e: Exception) {
+                    antallFeilet++
                     log.error("Feil ved backfill for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}", e)
                 }
             }
         }
-        log.info("Ferdig med backfill-kjøring, current offset: $currentOffset")
+        log.info("Ferdig med backfill-kjøring, antall feilet: $antallFeilet")
     }
 
     private fun sendSisteDialoghendelse(aktorIdOgOppfolgingsperiode: AktorIdOgOppfolgingsperiode) {

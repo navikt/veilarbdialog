@@ -11,17 +11,15 @@ class SisteDialoghendelseBackfillRepository(
 ) {
     fun hentAktoriderDerSisteDialoghendelseIkkeHarBlittSendt(offset: Int, batchSize: Int): List<AktorIdOgOppfolgingsperiode> {
         return jdbc.query("""
-            select distinct on (so.aktorid)
-                so.aktorid,
-                so.sluttdato,
-                so.periode_uuid,
-                d.dialog_id,
-                d.oppdatert
-            from veilarbdialog.siste_oppfolgingsperiode so
-                inner join veilarbdialog.dialog d on so.aktorid = d.aktor_id
+            select so.aktorid as aktor_id,
+                so.periode_uuid as oppfolgingsperiode_id
+            from siste_oppfolgingsperiode so
+                inner join dialog d on so.aktorid = d.aktor_id
                 left join siste_dialoghendelse_sendt s ON so.aktorid = s.aktorid
-            where s.aktorid IS NULL and so.sluttdato is null AND d.oppdatert < '2026-11-13 07:00:00.000000'
-            order by so.aktorid, d.oppdatert desc
+            where s.aktorid IS NULL and so.sluttdato is null
+                group by so.aktorid, so.periode_uuid
+                having max(d.oppdatert) < '2026-11-13 07:00:00'
+                order by so.aktorid
             OFFSET :offset ROWS FETCH NEXT :batchSize ROWS ONLY
         """.trimIndent(),
             mapOf(
@@ -41,8 +39,8 @@ class SisteDialoghendelseBackfillRepository(
 
     private fun ResultSet.toAktorIdOgOppfolgingsperiode(): AktorIdOgOppfolgingsperiode {
         return AktorIdOgOppfolgingsperiode(
-            aktorId = getString("so.aktorid"),
-            oppfolgingsperiodeId = getString("so.periode_uuid"),
+            aktorId = getString("aktor_id"),
+            oppfolgingsperiodeId = getString("oppfolgingsperiode_id"),
         )
     }
 }
