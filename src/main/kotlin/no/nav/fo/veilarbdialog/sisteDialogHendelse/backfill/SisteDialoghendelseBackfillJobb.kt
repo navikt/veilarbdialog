@@ -60,23 +60,17 @@ class SisteDialoghendelseBackfillJobb(
 
     private fun sendSisteDialoghendelse(aktorIdOgOppfolgingsperiode: AktorIdOgOppfolgingsperiode) {
         log.info("Sender siste dialoghendelse for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}")
-        val aktivPeriodeId = if (aktorIdOgOppfolgingsperiode.sluttdato == null) {
-            UUID.fromString(aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId)
-        } else {
-            null
-        }
+        val aktivPeriodeId = UUID.fromString(aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId)
+
         hentDialogerOgLagreIOutbox(aktorIdOgOppfolgingsperiode.aktorId, aktivPeriodeId)
+
         sisteDialoghendelseBackfillRepository.lagreSisteDialoghendelseSendt(aktorIdOgOppfolgingsperiode.aktorId)
         log.info("Har sendt siste dialoghendelse for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}")
     }
 
-    private fun hentDialogerOgLagreIOutbox(aktorId: String, aktivPeriodeId: UUID?) {
-        if (aktivPeriodeId == null) {
-            outboxService.lagreIOutbox(sisteDialogHendelseTopic, aktorId, null)
-        } else {
-            val dialoger = dialogDAO.hentDialogerForAktorId(aktorId)
-            val sisteDialoghendelseMelding = SisteDialogHendelse.fromDialogMeldinger(dialoger, aktivPeriodeId)
-            outboxService.lagreIOutbox(sisteDialogHendelseTopic, aktorId, sisteDialoghendelseMelding?.let { JsonUtils.toJson(it) })
-        }
+    private fun hentDialogerOgLagreIOutbox(aktorId: String, aktivPeriodeId: UUID) {
+        val dialoger = dialogDAO.hentDialogerForAktorId(aktorId)
+        val sisteDialoghendelseMelding = SisteDialogHendelse.fromDialogMeldinger(dialoger, aktivPeriodeId)
+        outboxService.lagreIOutbox(sisteDialogHendelseTopic, aktorId, sisteDialoghendelseMelding?.let { JsonUtils.toJson(it) })
     }
 }

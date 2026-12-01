@@ -20,7 +20,7 @@ class SisteDialoghendelseBackfillRepository(
             from veilarbdialog.siste_oppfolgingsperiode so
                 inner join veilarbdialog.dialog d on so.aktorid = d.aktor_id
                 left join siste_dialoghendelse_sendt s ON so.aktorid = s.aktorid
-            where s.aktorid IS NULL AND d.oppdatert < '2026-11-13 07:00:00.000000'
+            where s.aktorid IS NULL and so.sluttdato is null AND d.oppdatert < '2026-11-13 07:00:00.000000'
             order by so.aktorid, d.oppdatert desc
             OFFSET :offset ROWS FETCH NEXT :batchSize ROWS ONLY
         """.trimIndent(),
@@ -43,7 +43,6 @@ class SisteDialoghendelseBackfillRepository(
         return AktorIdOgOppfolgingsperiode(
             aktorId = getString("so.aktorid"),
             oppfolgingsperiodeId = getString("so.periode_uuid"),
-            sluttdato = getDate("so.sluttdato")?.toLocalDate()
         )
     }
 }
