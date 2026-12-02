@@ -1,0 +1,79 @@
+package no.nav.fo.veilarbdialog.sisteDialogHendelse.backfill
+
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
+import no.nav.common.json.JsonUtils
+import no.nav.fo.veilarbdialog.db.dao.DialogDAO
+import no.nav.fo.veilarbdialog.outbox.OutboxService
+import no.nav.fo.veilarbdialog.sisteDialogHendelse.SisteDialogHendelse
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
+
+@Service
+class SisteDialoghendelseBackfillJobb(
+    private val dialogDAO: DialogDAO,
+    private val outboxService: OutboxService,
+    @Value("\${application.topic.ut.sisteDialogHendelse}")
+    private val sisteDialogHendelseTopic: String,
+    private val sisteDialoghendelseBackfillRepository: SisteDialoghendelseBackfillRepository,
+    private val transactor: TransactionTemplate,
+) {
+    private val log = LoggerFactory.getLogger(SisteDialoghendelseBackfillJobb::class.java)
+    private val BATCH_SIZE = 500
+
+    @Scheduled(cron = "0 */15 * * * *")
+    @SchedulerLock(name = "backfill_siste_dialoghendelse_scheduledTask", lockAtMostFor = "PT10M")
+    fun backfillSisteDialoghendelse() {
+        log.info("Starter backfill av siste dialoghendelse")
+        val stoppTidspunkt = Instant.now().plus(Duration.ofMinutes(9))
+        var antallFeilet = 0
+        while (Instant.now().isBefore(stoppTidspunkt)) {
+            val sisteDialoghendelseIkkeSendt = sisteDialoghendelseBackfillRepository.hentAktoriderDerSisteDialoghendelseIkkeHarBlittSendt(
+                offset = antallFeilet,
+                batchSize = BATCH_SIZE,
+            )
+            if (sisteDialoghendelseIkkeSendt.isEmpty()) {
+                break
+            }
+
+            log.info(
+                "Backfill av siste dialoghendelse: Antall feilet={} BatchSize={}",
+                antallFeilet,
+                sisteDialoghendelseIkkeSendt.size
+            )
+
+            sisteDialoghendelseIkkeSendt.forEach { aktorIdOgOppfolgingsperiode ->
+                try {
+                    transactor.executeWithoutResult { _ ->
+                        sendSisteDialoghendelse(aktorIdOgOppfolgingsperiode)
+                    }
+                } catch (e: Exception) {
+                    antallFeilet++
+                    log.error("Feil ved backfill for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}", e)
+                }
+            }
+        }
+        log.info("Ferdig med backfill-kjøring, antall feilet: $antallFeilet")
+    }
+
+    private fun sendSisteDialoghendelse(aktorIdOgOppfolgingsperiode: AktorIdOgOppfolgingsperiode) {
+        log.info("Sender siste dialoghendelse for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}")
+        val aktivPeriodeId = UUID.fromString(aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId)
+
+        hentDialogerOgLagreIOutbox(aktorIdOgOppfolgingsperiode.aktorId, aktivPeriodeId)
+
+        sisteDialoghendelseBackfillRepository.lagreSisteDialoghendelseSendt(aktorIdOgOppfolgingsperiode.aktorId)
+        log.info("Har sendt siste dialoghendelse for oppfolgingsperiodeId ${aktorIdOgOppfolgingsperiode.oppfolgingsperiodeId}")
+    }
+
+    private fun hentDialogerOgLagreIOutbox(aktorId: String, aktivPeriodeId: UUID) {
+        val dialoger = dialogDAO.hentDialogerForAktorId(aktorId)
+        val sisteDialoghendelseMelding = SisteDialogHendelse.fromDialogMeldinger(dialoger, aktivPeriodeId)
+        outboxService.lagreIOutbox(sisteDialogHendelseTopic, aktorId, sisteDialoghendelseMelding?.let { JsonUtils.toJson(it) })
+    }
+}
