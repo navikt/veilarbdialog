@@ -18,7 +18,7 @@ class SisteDialoghendelseBackfillRepository(
                 left join siste_dialoghendelse_sendt s ON so.aktorid = s.aktorid
             where s.aktorid IS NULL and so.sluttdato is null
                 group by so.aktorid, so.periode_uuid
-                having max(d.oppdatert) < '2026-11-13 07:00:00'
+                having max(d.oppdatert) < '2026-11-13 20:00:00'
                 order by so.aktorid
             OFFSET :offset ROWS FETCH NEXT :batchSize ROWS ONLY
         """.trimIndent(),
