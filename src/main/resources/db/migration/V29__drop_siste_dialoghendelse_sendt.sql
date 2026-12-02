@@ -1,0 +1,1 @@
+drop table siste_dialoghendelse_sendt;
