@@ -26,7 +26,7 @@ class SisteDialoghendelseBackfillJobb(
     private val log = LoggerFactory.getLogger(SisteDialoghendelseBackfillJobb::class.java)
     private val BATCH_SIZE = 500
 
-    @Scheduled(cron = "0 */15 * * * *")
+    @Scheduled(cron = "0 */10 * * * *")
     @SchedulerLock(name = "backfill_siste_dialoghendelse_scheduledTask", lockAtMostFor = "PT10M")
     fun backfillSisteDialoghendelse() {
         log.info("Starter backfill av siste dialoghendelse")
