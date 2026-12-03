@@ -24,3 +24,6 @@ spec:
     - team: poao
       application: veilarboppfolging
       access: read
+    - team: obo
+      application: veilarbportefolje
+      access: read
