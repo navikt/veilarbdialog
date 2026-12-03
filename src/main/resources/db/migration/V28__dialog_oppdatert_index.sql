@@ -1,0 +1,1 @@
+create index concurrently if not exists dialog_oppdatert_idx on dialog (oppdatert);
