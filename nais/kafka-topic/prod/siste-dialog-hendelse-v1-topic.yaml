@@ -21,6 +21,9 @@ spec:
     - team: dab
       application: dab-kafka-manager
       access: read
+    - team: obo
+      application: obo-kafka-manager
+      access: read
     - team: poao
       application: veilarboppfolging
       access: read
