@@ -13,7 +13,6 @@ import no.nav.fo.veilarbdialog.dialog.*;
 import no.nav.fo.veilarbdialog.dialog.exceptions.FantIkkeDialogTrådException;
 import no.nav.fo.veilarbdialog.dialog.opprett.*;
 import no.nav.fo.veilarbdialog.minsidevarsler.MinsideVarselService;
-import no.nav.fo.veilarbdialog.clients.dialogvarsler.DialogVarslerClient;
 import no.nav.fo.veilarbdialog.db.dao.DataVarehusDAO;
 import no.nav.fo.veilarbdialog.db.dao.DialogDAO;
 import no.nav.fo.veilarbdialog.domain.*;
@@ -28,6 +27,7 @@ import no.nav.poao.dab.spring_auth.IAuthService;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -46,7 +46,7 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 public class DialogDataService {
 
     private final AktorOppslagClient aktorOppslagClient;
-    private final DialogVarslerClient dialogVarslerClient;
+    private final ApplicationEventPublisher eventPublisher;
     private final DialogDAO dialogDAO;
     private final DialogStatusService dialogStatusService;
     private final DataVarehusDAO dataVarehusDAO;
@@ -138,7 +138,6 @@ public class DialogDataService {
         dialogStatusService.oppdaterDialogTrådStatuserForNyMelding(dialog, opprettetMelding);
         dialog = markerDialogSomLest(dialog.getId());
         sendUtMinsideVarselHvisDetSkalSendesUt(dialog, fnr, aktorId, skalSendeMinsideVarsel);
-        varsleWebsocketLyttereHvisToggletPaa(fnr);
 
         if (nyMeldingEllerDialog instanceof NyDialogFraNav nyDialog) {
             oppdaterFerdigbehandletTidspunkt(dialog.getId(), !nyDialog.getVenterPaaSvarFraNav());
@@ -150,6 +149,7 @@ public class DialogDataService {
 
         // Vent med å sende på kafka til alle statuser er oppdatert
         puttDialogDataSomSkalPåKafkaIOutbox(aktorId.get(), dialog.getOppfolgingsperiode());
+        bestillDialogvarslingHvisToggletPaa(fnr);
 
         return dialog;
     }
@@ -158,12 +158,12 @@ public class DialogDataService {
         var dialog = opprettDialog(data);
         var opprettetMelding = opprettMeldingForDialog(data, dialog.getId());
         dialogStatusService.oppdaterDialogTrådStatuserForNyMelding(dialog, opprettetMelding);
-        varsleWebsocketLyttereHvisToggletPaa(data.getFnr());
         oppdaterVentePaSvarTidspunkt(dialog.getId(), true);
         oppdaterFerdigbehandletTidspunkt(dialog.getId(),true);
         dialog = markerDialogSomLest(dialog.getId());
         // Vent med å sende på kafka til alle statuser er oppdatert
         puttDialogDataSomSkalPåKafkaIOutbox(data.getAktorId().get(), dialog.getOppfolgingsperiode());
+        bestillDialogvarslingHvisToggletPaa(data.getFnr());
         return dialog;
     }
 
@@ -175,10 +175,10 @@ public class DialogDataService {
         }
     }
 
-    private void varsleWebsocketLyttereHvisToggletPaa(Fnr fnr) {
+    private void bestillDialogvarslingHvisToggletPaa(Fnr fnr) {
         if (unleash.isEnabled("veilarbdialog.dialogvarsling")) {
             var eventType = auth.erEksternBruker() ? NY_DIALOGMELDING_FRA_BRUKER_TIL_NAV : NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER;
-            dialogVarslerClient.varsleLyttere(fnr, eventType);
+            eventPublisher.publishEvent(new DialogVarslingLytter.DialogVarslingBestilt(fnr, eventType));
         }
     }
 
