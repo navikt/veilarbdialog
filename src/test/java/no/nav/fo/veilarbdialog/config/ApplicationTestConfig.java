@@ -60,14 +60,14 @@ public class ApplicationTestConfig {
     @Bean
     public TokenXOnBehalfOfTokenClient tokenXOnBehalfOfTokenClient() {
         TokenXOnBehalfOfTokenClient client = mock(TokenXOnBehalfOfTokenClient.class);
-        when(client.exchangeOnBehalfOfToken(any(), any())).thenReturn("mockMachineToMachineToken");
+        when(client.exchangeOnBehalfOfToken(any(), any())).thenReturn("mockTokenXOnBehalfOfToken");
         return client;
     }
 
     @Bean
     public AzureAdOnBehalfOfTokenClient azureAdOnBehalfOfTokenClient() {
         AzureAdOnBehalfOfTokenClient tokenClient = mock(AzureAdOnBehalfOfTokenClient.class);
-        when(tokenClient.exchangeOnBehalfOfToken(any(), any())).thenReturn("mockMachineToMachineToken");
+        when(tokenClient.exchangeOnBehalfOfToken(any(), any())).thenReturn("mockAzureAdOnBehalfOfToken");
         return tokenClient;
     }
 

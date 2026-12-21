@@ -41,16 +41,14 @@ public class OkHttpClientConfig {
     }
 
     @Bean
-    Interceptor pleaseAuthInterceptor(TokenProvider tokenProvider, @Value("${application.please.api.azureScope}") String pleaseAzureScope,  @Value("${application.please.api.tokenXScope}") String pleaseTokenXScope) {
+    Interceptor pleaseAuthInterceptor(AzureAdMachineToMachineTokenClient tokenClient,
+                                      @Value("${application.please.api.azureScope}") String pleaseAzureScope) {
         return chain -> {
-            var original = chain.request();
-            var token = tokenProvider.get(pleaseAzureScope, pleaseTokenXScope);
-            var newReq = original
-                    .newBuilder()
-                    .addHeader("Authorization", "Bearer " + token)
-                    .method(original.method(), original.body())
+            var token = tokenClient.createMachineToMachineToken(pleaseAzureScope);
+            var request = chain.request().newBuilder()
+                    .header("Authorization", "Bearer " + token)
                     .build();
-            return chain.proceed(newReq);
+            return chain.proceed(request);
         };
     }
 }

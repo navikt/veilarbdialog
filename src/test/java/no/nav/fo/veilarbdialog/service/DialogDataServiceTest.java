@@ -24,8 +24,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static no.nav.common.auth.Constants.AAD_NAV_IDENT_CLAIM;
 import static no.nav.common.auth.Constants.AZURE_OID_CLAIM;
@@ -34,6 +36,7 @@ import static no.nav.common.test.auth.AuthTestUtils.TEST_ISSUER;
 import static no.nav.fo.veilarbdialog.clients.dialogvarsler.DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER;
 import static no.nav.fo.veilarbdialog.mock_nav_modell.MockNavService.NAV_CONTEXT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -69,15 +72,16 @@ class DialogDataServiceTest extends SpringBootTestBase {
     }
 
     @Test
-    void pleaseSerDenNyeMeldingenOgOppdatertStatusVedVarsling() {
+    void pleaseSerDenNyeMeldingenOgOppdatertStatusVedVarsling() throws Exception {
         when(unleash.isEnabled("veilarbdialog.dialogvarsling")).thenReturn(true);
         var fnr = Fnr.of(bruker.getFnr());
         var refetch = new TransactionTemplate(transactionManager);
         refetch.setPropagationBehavior(PROPAGATION_REQUIRES_NEW);
-        var synligeDialogerVedVarsling = new AtomicReference<List<DialogData>>();
+        record Varslingsobservasjon(Thread tråd, List<DialogData> dialoger) {}
+        var observasjonVedVarsling = new CompletableFuture<Varslingsobservasjon>();
         doAnswer(invocation -> {
-            synligeDialogerVedVarsling.set(refetch.execute(status ->
-                    dialogDAO.hentDialogerForAktorId(bruker.getAktorId())));
+            var dialoger = refetch.execute(status -> dialogDAO.hentDialogerForAktorId(bruker.getAktorId()));
+            observasjonVedVarsling.complete(new Varslingsobservasjon(Thread.currentThread(), dialoger));
             return null;
         }).when(dialogVarslerClient).varsleLyttere(fnr, NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER);
 
@@ -87,8 +91,10 @@ class DialogDataServiceTest extends SpringBootTestBase {
                     verifyNoInteractions(dialogVarslerClient);
                 }));
 
+        var observasjon = observasjonVedVarsling.get(5, TimeUnit.SECONDS);
+        assertThat(observasjon.tråd()).isNotSameAs(Thread.currentThread());
         verify(dialogVarslerClient).varsleLyttere(fnr, NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER);
-        assertThat(synligeDialogerVedVarsling.get()).singleElement().satisfies(dialog -> {
+        assertThat(observasjon.dialoger()).singleElement().satisfies(dialog -> {
             assertThat(dialog.getHenvendelser()).singleElement()
                     .satisfies(melding -> assertThat(melding.getTekst()).isEqualTo("Ny melding"));
             assertThat(dialog.getVenterPaSvarFraBrukerSiden()).isNotNull();
@@ -105,7 +111,8 @@ class DialogDataServiceTest extends SpringBootTestBase {
                     status.setRollbackOnly();
                 }));
 
-        verifyNoInteractions(dialogVarslerClient);
+        await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> verifyNoInteractions(dialogVarslerClient));
     }
 
     private void opprettMeldingSomVeileder() {

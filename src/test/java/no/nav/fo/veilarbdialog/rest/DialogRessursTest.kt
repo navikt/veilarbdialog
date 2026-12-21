@@ -12,10 +12,12 @@ import no.nav.fo.veilarbdialog.domain.SistOppdatertDTO
 import no.nav.fo.veilarbdialog.mock_nav_modell.*
 import no.nav.fo.veilarbdialog.sisteDialogHendelse.SisteDialogHendelse
 import org.assertj.core.api.Assertions
+import org.awaitility.Awaitility.await
 import org.hamcrest.Matchers
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
+import java.time.Duration
 import java.time.ZoneId
 import kotlin.String
 
@@ -227,15 +229,7 @@ internal class DialogRessursTest: SpringBootTestBase() {
         Assertions.assertThat(veiledersDialog.isVenterPaSvar).isFalse()
         Assertions.assertThat(veiledersDialog.isFerdigBehandlet).isFalse()
 
-        wireMock.verify(
-            WireMock.postRequestedFor(WireMock.urlEqualTo("/please/notify-subscribers"))
-                .withRequestBody(
-                    WireMock.matchingJsonPath(
-                        "eventType",
-                        WireMock.equalTo(DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_BRUKER_TIL_NAV.name)
-                    )
-                )
-        )
+        verifiserPleaseVarsel(DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_BRUKER_TIL_NAV)
 
         // Verifiser at sisteHendelseTopic har sendt siste melding
         Assertions.assertThat(records.last().key()).isEqualTo(bruker!!.aktorId)
@@ -253,15 +247,20 @@ internal class DialogRessursTest: SpringBootTestBase() {
 
         Assertions.assertThat(dialog.isVenterPaSvar()).isFalse()
         Assertions.assertThat(dialog.isFerdigBehandlet()).isTrue()
-        wireMock.verify(
-            WireMock.postRequestedFor(WireMock.urlEqualTo("/please/notify-subscribers"))
-                .withRequestBody(
-                    WireMock.matchingJsonPath(
-                        "eventType",
-                        WireMock.equalTo(DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER.name)
+        verifiserPleaseVarsel(DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER)
+    }
+
+    private fun verifiserPleaseVarsel(eventType: DialogVarslerClient.EventType) {
+        await().atMost(Duration.ofSeconds(5)).untilAsserted {
+            wireMock.verify(
+                WireMock.postRequestedFor(WireMock.urlEqualTo("/please/notify-subscribers"))
+                    .withHeader("Authorization", WireMock.equalTo("Bearer mockMachineToMachineToken"))
+                    .withRequestBody(
+                        WireMock.matchingJsonPath("subscriptionKey", WireMock.equalTo(bruker.fnr))
                     )
-                )
-        )
+                    .withRequestBody(WireMock.matchingJsonPath("eventType", WireMock.equalTo(eventType.name)))
+            )
+        }
     }
 
     @Test
