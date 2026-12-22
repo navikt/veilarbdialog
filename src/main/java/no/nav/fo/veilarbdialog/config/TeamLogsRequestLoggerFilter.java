@@ -27,7 +27,7 @@ public class TeamLogsRequestLoggerFilter implements Filter {
                 httpRequest.getServerName(),
                 httpRequest.getRequestURI(),
                 MDC.get(TEAMLOGS_ER_INTERN_BRUKER),
-                MDC.get(TEAMLOGS_INNLOGGET_BRUKER_IDENT),
+                httpRequest.getAttribute(TEAMLOGS_INNLOGGET_BRUKER_IDENT),
                 httpRequest.getQueryString()
         );
         teamLog.info(msg);
@@ -36,8 +36,6 @@ public class TeamLogsRequestLoggerFilter implements Filter {
     @Override
     public void destroy() {
         MDC.remove(TEAMLOGS_ER_INTERN_BRUKER);
-        MDC.remove(TEAMLOGS_INNLOGGET_BRUKER_IDENT);
-
         Filter.super.destroy();
     }
 }

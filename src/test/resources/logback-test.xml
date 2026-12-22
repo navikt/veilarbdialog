@@ -2,6 +2,8 @@
 <configuration>
     <include resource="org/springframework/boot/logging/logback/base.xml"/>
 
+    <logger name="team-logs-logger" level="INFO" additivity="false"/>
+
     <!-- logger name="no.nav.common.featuretoggle" level="OFF"/ -->
     <logger name="no.nav.common.metrics.SensuHandler" level="OFF"/>
     <logger name="org.apache.kafka" level="ERROR"/>
