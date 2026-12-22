@@ -18,7 +18,6 @@ import no.nav.poao.dab.spring_auth.IAuthService;
 import no.nav.poao.dab.spring_auth.TilgangsType;
 import no.nav.util.InputSanitizer;
 import org.springframework.http.MediaType;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -48,7 +47,6 @@ import static java.util.stream.Collectors.toList;
     }
 )
 @Tag(name = "Dialog(tråd) og meldings API")
-@Transactional
 @RestController
 @RequestMapping(
         value = "/api/dialog",
@@ -130,8 +128,7 @@ public class DialogRessurs {
     @GetMapping("{dialogId}")
     @AuthorizeFnr(auditlogMessage = "hent dialog", resourceIdParamName = "dialogId", resourceType = DialogResource.class)
     public DialogDTO hentDialog(@PathVariable Long dialogId) {
-        DialogData dialogData = dialogDataService.hentDialogUtenTilgangsSjekk(dialogId);
-        return restMapper.somDialogDTO(dialogData);
+        return restMapper.somDialogDTO(dialogDataService.hentDialogMedKontorsperresjekk(dialogId));
     }
 
     @Operation(
@@ -160,29 +157,22 @@ public class DialogRessurs {
 
     @PutMapping("{dialogId}/les")
     @AuthorizeFnr(auditlogMessage = "les dialog", resourceIdParamName = "dialogId", resourceType = DialogResource.class)
-    @Transactional
     public DialogDTO markerSomLest(@PathVariable Long dialogId) {
-        var dialogData = dialogDataService.markerDialogSomLest(dialogId);
-        return restMapper.somDialogDTO(dialogData);
+        return restMapper.somDialogDTO(dialogDataService.markerDialogSomLestMedKontorsperresjekk(dialogId));
     }
 
     @PutMapping("{dialogId}/venter_pa_svar/{venter}")
     @AuthorizeFnr(auditlogMessage = "hent dialog", resourceIdParamName = "dialogId", resourceType = DialogResource.class)
     @OnlyInternBruker
-    @Transactional
     public DialogDTO oppdaterVenterPaSvar(@PathVariable Long dialogId, @PathVariable boolean venter) {
-        var dialog = dialogDataService.oppdaterVentePaSvarTidspunkt(dialogId, venter);
-        dialogDataService.puttEndringPaDialogDataSomSkalPåKafkaIOutbox(dialog.getAktorId());
-        return markerSomLest(dialogId);
+        return restMapper.somDialogDTO(dialogDataService.oppdaterVenterPaSvarMedKontorsperresjekk(dialogId, venter));
     }
 
     @PutMapping("{dialogId}/ferdigbehandlet/{ferdigbehandlet}")
     @AuthorizeFnr(auditlogMessage = "hent dialog", resourceIdParamName = "dialogId", resourceType = DialogResource.class)
     @OnlyInternBruker
     public DialogDTO oppdaterFerdigbehandlet(@PathVariable Long dialogId, @PathVariable boolean ferdigbehandlet) {
-        var dialog = dialogDataService.oppdaterFerdigbehandletTidspunkt(dialogId, ferdigbehandlet);
-        dialogDataService.puttEndringPaDialogDataSomSkalPåKafkaIOutbox(dialog.getAktorId());
-        return markerSomLest(dialogId);
+        return restMapper.somDialogDTO(dialogDataService.oppdaterFerdigbehandletMedKontorsperresjekk(dialogId, ferdigbehandlet));
     }
 
     private Person getContextUserIdent() {

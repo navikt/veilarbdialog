@@ -17,10 +17,12 @@ import no.nav.fo.veilarbdialog.db.dao.DataVarehusDAO;
 import no.nav.fo.veilarbdialog.db.dao.DialogDAO;
 import no.nav.fo.veilarbdialog.domain.*;
 import no.nav.common.json.JsonUtils;
+import no.nav.fo.veilarbdialog.kvp.KontorsperreFilter;
 import no.nav.fo.veilarbdialog.kvp.KvpService;
 import no.nav.fo.veilarbdialog.minsidevarsler.DialogVarsel;
 import no.nav.fo.veilarbdialog.oppfolging.siste_periode.SistePeriodeService;
 import no.nav.fo.veilarbdialog.outbox.OutboxService;
+import no.nav.fo.veilarbdialog.service.exceptions.DialogIkkeFunnetException;
 import no.nav.fo.veilarbdialog.service.exceptions.NyHenvendelsePåHistoriskDialogException;
 import no.nav.fo.veilarbdialog.sisteDialogHendelse.SisteDialogHendelse;
 import no.nav.poao.dab.spring_auth.IAuthService;
@@ -34,6 +36,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URL;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 import static no.nav.fo.veilarbdialog.clients.dialogvarsler.DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_BRUKER_TIL_NAV;
 import static no.nav.fo.veilarbdialog.clients.dialogvarsler.DialogVarslerClient.EventType.NY_DIALOGMELDING_FRA_NAV_TIL_BRUKER;
@@ -51,6 +54,7 @@ public class DialogDataService {
     private final DialogStatusService dialogStatusService;
     private final DataVarehusDAO dataVarehusDAO;
     private final KvpService kvpService;
+    private final KontorsperreFilter kontorsperreFilter;
     private final OutboxService outboxService;
     private final IAuthService auth;
     private final KladdService kladdService;
@@ -136,7 +140,7 @@ public class DialogDataService {
         slettKladd(nyDialogEllerMeldingDto.getDialogId(), nyDialogEllerMeldingDto.getAktivitetId(), bruker);
         var opprettetMelding = opprettMeldingForDialog(nyMeldingEllerDialog, dialog.getId());
         dialogStatusService.oppdaterDialogTrådStatuserForNyMelding(dialog, opprettetMelding);
-        dialog = markerDialogSomLest(dialog.getId());
+        dialog = markerDialogSomLest(dialogDAO.hentDialog(dialog.getId()));
         sendUtMinsideVarselHvisDetSkalSendesUt(dialog, fnr, aktorId, skalSendeMinsideVarsel);
 
         if (nyMeldingEllerDialog instanceof NyDialogFraNav nyDialog) {
@@ -160,7 +164,7 @@ public class DialogDataService {
         dialogStatusService.oppdaterDialogTrådStatuserForNyMelding(dialog, opprettetMelding);
         oppdaterVentePaSvarTidspunkt(dialog.getId(), true);
         oppdaterFerdigbehandletTidspunkt(dialog.getId(),true);
-        dialog = markerDialogSomLest(dialog.getId());
+        dialog = markerDialogSomLest(dialogDAO.hentDialog(dialog.getId()));
         // Vent med å sende på kafka til alle statuser er oppdatert
         puttDialogDataSomSkalPåKafkaIOutbox(data.getAktorId().get(), dialog.getOppfolgingsperiode());
         bestillDialogvarslingHvisToggletPaa(data.getFnr());
@@ -182,20 +186,50 @@ public class DialogDataService {
         }
     }
 
-    public DialogData markerDialogSomLest(long dialogId) {
-        if (auth.erEksternBruker()) {
-            return markerDialogSomLestAvBruker(dialogId);
+    // Persontilgang sjekkes av kalleren; her håndheves dialogens kontorsperre.
+    @Transactional(readOnly = true)
+    public DialogData hentDialogMedKontorsperresjekk(long dialogId) {
+        var dialog = dialogDAO.hentDialog(dialogId);
+        if (dialog == null || !kontorsperreFilter.tilgangTilEnhet(dialog)) {
+            // Ikke avslør at en dialog finnes når kalleren mangler enhetstilgang.
+            throw new DialogIkkeFunnetException(dialogId);
         }
-        return markerDialogSomLestAvVeileder(dialogId);
-
+        return dialog;
     }
 
-    public DialogData oppdaterFerdigbehandletTidspunkt(long dialogId, boolean ferdigBehandlet) {
+    public DialogData markerDialogSomLestMedKontorsperresjekk(long dialogId) {
+        return markerDialogSomLest(hentDialogMedKontorsperresjekk(dialogId));
+    }
+
+    public DialogData oppdaterVenterPaSvarMedKontorsperresjekk(long dialogId, boolean venter) {
+        return oppdaterDialogstatus(dialogId, dialog -> dialogStatusService.oppdaterVenterPaSvarFraBrukerSiden(dialog, venter));
+    }
+
+    public DialogData oppdaterFerdigbehandletMedKontorsperresjekk(long dialogId, boolean ferdigbehandlet) {
+        return oppdaterDialogstatus(dialogId, dialog -> dialogStatusService.oppdaterVenterPaNavSiden(dialog, ferdigbehandlet));
+    }
+
+    private DialogData oppdaterDialogstatus(long dialogId, UnaryOperator<DialogData> oppdater) {
+        var dialog = hentDialogMedKontorsperresjekk(dialogId);
+        sjekkAtDialogKanOppdateres(dialog);
+        var oppdatert = oppdater.apply(dialog);
+        puttEndringPaDialogDataSomSkalPåKafkaIOutbox(oppdatert.getAktorId());
+        return markerDialogSomLest(oppdatert);
+    }
+
+    private DialogData markerDialogSomLest(DialogData dialog) {
+        if (auth.erEksternBruker()) {
+            return dialogStatusService.markerSomLestAvBruker(dialog);
+        }
+        return dialogStatusService.markerSomLestAvVeileder(dialog);
+    }
+
+    private DialogData oppdaterFerdigbehandletTidspunkt(long dialogId, boolean ferdigBehandlet) {
         var dialogData = hentDialogSomKanOppdateres(dialogId);
         return dialogStatusService.oppdaterVenterPaNavSiden(dialogData, ferdigBehandlet);
     }
 
-    public DialogData oppdaterVentePaSvarTidspunkt(long dialogId,  boolean venterPåSvarFraBruker) {
+    private DialogData oppdaterVentePaSvarTidspunkt(long dialogId, boolean venterPåSvarFraBruker) {
         var dialogData = hentDialogSomKanOppdateres(dialogId);
         return dialogStatusService.oppdaterVenterPaSvarFraBrukerSiden(dialogData, venterPåSvarFraBruker);
     }
@@ -216,11 +250,15 @@ public class DialogDataService {
     }
 
     private DialogData hentDialogSomKanOppdateres(long id) {
-        var dialogData = hentDialogUtenTilgangsSjekk(id);
-        if (dialogData.isHistorisk()) {
+        var dialog = dialogDAO.hentDialog(id);
+        sjekkAtDialogKanOppdateres(dialog);
+        return dialog;
+    }
+
+    private void sjekkAtDialogKanOppdateres(DialogData dialog) {
+        if (dialog.isHistorisk()) {
             throw new ResponseStatusException(CONFLICT);
         }
-        return dialogData;
     }
 
     public Optional<DialogData> hentDialog(Optional<DialogId> dialogId, AktivitetId aktivitetId, AktorId aktorId) {
@@ -230,16 +268,6 @@ public class DialogDataService {
                         .filter(a -> StringUtils.isNotEmpty(a.getId()))
                         .flatMap(id -> hentDialogForAktivitetId(id, aktorId))
                 );
-    }
-
-    private DialogData markerDialogSomLestAvVeileder(long dialogId) {
-        var dialogData = hentDialogUtenTilgangsSjekk(dialogId);
-        return dialogStatusService.markerSomLestAvVeileder(dialogData);
-    }
-
-    private DialogData markerDialogSomLestAvBruker(long dialogId) {
-        var dialogData = hentDialogUtenTilgangsSjekk(dialogId);
-        return dialogStatusService.markerSomLestAvBruker(dialogData);
     }
 
     @Transactional(readOnly = true)
@@ -310,11 +338,7 @@ public class DialogDataService {
         outboxService.lagreIOutbox(endringPaaDialogTopic, aktorId, JsonUtils.toJson(kafkaDialogMelding));
     }
 
-    public DialogData hentDialogUtenTilgangsSjekk(long dialogId) {
-        return dialogDAO.hentDialog(dialogId);
-    }
-
-    public DialogData hentDialog(DialogId dialogId, AktorId aktorId) {
+    private DialogData hentDialog(DialogId dialogId, AktorId aktorId) {
         return dialogDAO.hentDialog(dialogId, aktorId);
     }
 

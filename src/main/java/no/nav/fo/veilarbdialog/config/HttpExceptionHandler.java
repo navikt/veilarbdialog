@@ -7,6 +7,7 @@ import no.nav.fo.veilarbdialog.dialog.exceptions.UgyldigDialogInputException;
 import no.nav.fo.veilarbdialog.eskaleringsvarsel.exceptions.AktivEskaleringException;
 import no.nav.fo.veilarbdialog.eskaleringsvarsel.exceptions.BrukerIkkeUnderOppfolgingException;
 import no.nav.fo.veilarbdialog.eskaleringsvarsel.exceptions.BrukerKanIkkeVarslesException;
+import no.nav.fo.veilarbdialog.service.exceptions.DialogIkkeFunnetException;
 import no.nav.fo.veilarbdialog.service.exceptions.NyHenvendelsePåHistoriskDialogException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +39,12 @@ public class HttpExceptionHandler extends ResponseEntityExceptionHandler {
         String feilmelding = String.format("Fant ikke dialogtråd med id: %s  %s - %s ", e.getDialogId(),  e.getClass().getSimpleName(), e.getMessage());
         log.warn(feilmelding);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(feilmelding);
+    }
+
+    @ExceptionHandler(DialogIkkeFunnetException.class)
+    public ResponseEntity<Void> handleDialogIkkeFunnet(DialogIkkeFunnetException e) {
+        log.warn("Fant ingen dialog som innringeren har tilgang til: dialogId={}", e.getDialogId());
+        return ResponseEntity.notFound().build();
     }
 
     @ExceptionHandler({AktivitetHarAlleredeDialogTrådException.class})
