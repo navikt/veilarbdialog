@@ -23,7 +23,7 @@ public class EnhanceTeamLogsFilter implements Filter {
         String innloggetBrukerIdent = authService.getLoggedInnUser().get();
 
         MDC.put(TEAMLOGS_ER_INTERN_BRUKER, erInternBruker);
-        MDC.put(TEAMLOGS_INNLOGGET_BRUKER_IDENT, innloggetBrukerIdent);
+        servletRequest.setAttribute(TEAMLOGS_INNLOGGET_BRUKER_IDENT, innloggetBrukerIdent);
 
         filterChain.doFilter(servletRequest, servletResponse);
     }
